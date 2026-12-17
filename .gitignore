@@ -1,0 +1,39 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Virtual environments
+.venv/
+venv/
+
+# Credentials (never commit, never load from files)
+.env
+.env.*
+
+# Generated output and local run data
+out/
+runs/
+*.sqlite*
+
+# Line-delimited data. Keep committed fixtures small and use .json,
+# or add a negation such as !tests/fixtures/*.jsonl for a specific file.
+*.jsonl
+
+# Recordings and media (host elsewhere, link from docs)
+*.webm
+*.mp4
+
+# OS and editor files
+.DS_Store
+.idea/
+.vscode/
