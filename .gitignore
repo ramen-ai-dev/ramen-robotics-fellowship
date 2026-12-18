@@ -25,8 +25,7 @@ out/
 runs/
 *.sqlite*
 
-# Line-delimited data. Keep committed fixtures small and use .json,
-# or add a negation such as !tests/fixtures/*.jsonl for a specific file.
+# Line-delimited data: excluded by default; add a negation below *.jsonl for small tracked fixtures (<= 256 KB), e.g. !projects/<use-case>/datasets/sample.jsonl
 *.jsonl
 
 # Recordings and media (host elsewhere, link from docs)
