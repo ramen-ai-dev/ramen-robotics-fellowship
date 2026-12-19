@@ -15,3 +15,19 @@ ramen-robotics = { git = "https://github.com/ramen-ai-dev/ramen-robotics.git", r
 dev = [
     "pytest>=9.2.0",
 ]
+# Optional: only the instrument baseline arm drives the Opentrons simulator, and it
+# roughly triples the environment, so it is not installed by default.
+# Install with: uv sync --frozen --group sim
+# Note: opentrons depends on python-dotenv transitively. No code in this repo loads
+# a .env file; credentials are read from the process environment only.
+sim = [
+    "opentrons==10.2.0",
+]
+
+[tool.pytest.ini_options]
+addopts = "-q"
+testpaths = ["tests"]
+pythonpath = ["projects/liquid_handling_cell/harness"]
+markers = [
+    "live: test needs real network access (deselected by default)",
+]

@@ -21,12 +21,14 @@ venv/
 .env.*
 
 # Generated output and local run data
+.ot_config/
 out/
 runs/
 *.sqlite*
 
 # Line-delimited data: excluded by default; add a negation below *.jsonl for small tracked fixtures (<= 256 KB), e.g. !projects/<use-case>/datasets/sample.jsonl
 *.jsonl
+!projects/liquid_handling_cell/datasets/sample.jsonl
 
 # Recordings and media (host elsewhere, link from docs)
 *.webm

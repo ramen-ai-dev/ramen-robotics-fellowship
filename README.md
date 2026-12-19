@@ -6,12 +6,12 @@ Safety governance workspace for the robotics fellowship cohort, where teams pair
 
 | | |
 |---|---|
-| Team | [TEAM_MEMBERS] |
+| Team | Team Agentic Action |
 | Cohort focus | Robotics (`BLOCK -> ALLOW` pair dataset + reusable module/policy integration + Demo Day showcase) |
 | Live robotics bundles | `ramen__industrial_iot_actuation_invariance` (workcells, lab cells, manipulation arms), `ramen__amr_navigation_invariance` (mobile AMRs, corridors, missions) |
 | Python | 3.10 to 3.13, managed with `uv` |
 | Pinned packages | `ramen-robotics @ git+https://github.com/ramen-ai-dev/ramen-robotics.git@880771c34ac5ce8afc1e0c1c5968f21f2c99aaa2`, `ramen-foundry==0.5.0`, `ramen-ai-core==0.3.6` |
-| Team workspace | `projects/<use-case>/` (replace `<use-case>` and `[TEAM_MEMBERS]` once your team locks its scenario) |
+| Team workspace | `projects/liquid_handling_cell/` |
 
 New to the stack? Start with [GETTING_STARTED.md](GETTING_STARTED.md). Repo rules are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -110,12 +110,12 @@ Commit `pyproject.toml` and `uv.lock` after initialization. Never clone `ramen-r
 
 ### Teammate sync and offline evaluation
 
-Once `pyproject.toml`, `uv.lock`, and your team's `projects/<use-case>/` harness are committed, any teammate or reviewer reproduces the environment offline:
+Once `pyproject.toml`, `uv.lock`, and the `projects/liquid_handling_cell/` harness are committed, any teammate or reviewer reproduces the environment offline:
 
 ```bash
 uv sync --frozen
 uv run pytest -q
-uv run python projects/<use-case>/harness/eval_harness.py --out out/<use-case>
+uv run python projects/liquid_handling_cell/harness/eval_harness.py --out out/liquid_handling_cell
 ```
 
 Expected result on a clean machine: clean `uv` resolution with zero version conflicts, zero network sockets opened, and deterministic offline scores showing exact agreement counts against the independent reference checker across all `BLOCK -> ALLOW` pairs.
