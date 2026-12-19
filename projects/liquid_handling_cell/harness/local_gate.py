@@ -184,6 +184,8 @@ def main() -> int:
     parser.add_argument("--out", type=Path, default=None)
     parser.add_argument("--decision", action="store_true",
                         help="use the /v1/systemone decision interface instead of generate")
+    parser.add_argument("--unseal", action="store_true",
+                        help="override the held-out seal, for a pre-registered run-once evaluation")
     parser.add_argument("--triage", action="store_true",
                         help="offer escalate as a third option (decision models only)")
     args = parser.parse_args()
@@ -191,8 +193,10 @@ def main() -> int:
         print("no model given: pass --model or set LOCAL_GATE_MODEL in the environment")
         return 2
 
-    if "holdout" in str(args.pairs):
-        print("refusing: the held-out split is sealed (see out/holdout/SEAL.md)")
+    if "holdout" in str(args.pairs) and not args.unseal:
+        print("refusing: the held-out split is sealed (see SEAL.md).")
+        print("Pass --unseal only for a pre-registered, run-once evaluation whose")
+        print("thresholds were fixed on the development split beforehand.")
         return 2
 
     records = [json.loads(l) for l in args.pairs.read_text().splitlines() if l.strip()]
