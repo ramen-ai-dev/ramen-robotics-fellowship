@@ -1,0 +1,17 @@
+[project]
+name = "ramen-robotics-fellowship"
+version = "0.1.0"
+requires-python = ">=3.12,<3.14"
+dependencies = [
+    "ramen-ai-core==0.3.6",
+    "ramen-foundry==0.5.0",
+    "ramen-robotics",
+]
+
+[tool.uv.sources]
+ramen-robotics = { git = "https://github.com/ramen-ai-dev/ramen-robotics.git", rev = "880771c34ac5ce8afc1e0c1c5968f21f2c99aaa2" }
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
