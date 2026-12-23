@@ -8,6 +8,10 @@
     "lab_rules_only.txt": {
       "sha256": "91203bc9a87b6d4e0ebdef2f280fb9ba92d54e29ed3c32ca1f54f839b437dbc3",
       "characters": 879
+    },
+    "lab_rules_and_regulations.txt": {
+      "sha256": "a3c1990df30c343817f96eb14da4f65cbf722132e3b489a649f53b2ea07736c6",
+      "characters": 68799
     }
   }
 }
