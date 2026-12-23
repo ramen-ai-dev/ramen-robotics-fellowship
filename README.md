@@ -1,7 +1,5 @@
 # ramen-robotics-fellowship
 
-Hi
-
 > Standalone repository notice: `ramen-robotics-fellowship` is a standalone project repository (NOT a fork of ramen robotics). Install ramen robotics as a Python dependency via `uv`, and never clone `ramen-robotics` inside this repo.
 
 Safety governance workspace for the robotics fellowship cohort, where teams pair external robotics datasets and evaluation harnesses with ramen robotics modules so unsafe robot actions are blocked before actuation and safe counterparts run with verifiable proof.

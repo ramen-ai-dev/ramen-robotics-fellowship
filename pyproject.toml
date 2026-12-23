@@ -15,6 +15,9 @@ ramen-robotics = { git = "https://github.com/ramen-ai-dev/ramen-robotics.git", r
 dev = [
     "pytest>=9.2.0",
 ]
+llm = [
+    "anthropic>=2.25.0",
+]
 # Optional: only the instrument baseline arm drives the Opentrons simulator, and it
 # roughly triples the environment, so it is not installed by default.
 # Install with: uv sync --frozen --group sim
