@@ -10,9 +10,11 @@ Standard library only. Prompts are generated: edit the sources, never the output
 from __future__ import annotations
 
 import argparse
+import gzip
 import hashlib
 import json
 import re
+import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -38,6 +40,9 @@ SECTIONS = [
     {"title": 42, "part": 73, "section": "73.12"},
 ]
 STATUTE = ("29 U.S.C. 654(a)(1)", "29-usc-654.md")
+# eCFR answers 406 to Python's defaults (no Accept header, compression refused).
+HEADERS = {"Accept": "application/xml, text/xml, */*", "Accept-Encoding": "gzip",
+           "User-Agent": "ramen-robotics-fellowship-assets/1.0"}
 BLOCKS = {"P", "FP", "HD1", "HD2", "HD3", "HEAD", "LI", "TD", "TH"}
 SKIP = {"CITA", "SECAUTH", "SOURCE", "AUTH", "EDNOTE"}
 
@@ -93,11 +98,23 @@ def cut(blocks: list[str], headings: dict[str, str], keep: str, section: str) ->
     return out
 
 
+def download(url: str) -> bytes:
+    """GET one URL, decompressing if needed. On refusal, show what the server said."""
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers=HEADERS), timeout=60) as response:
+            data = response.read()
+    except urllib.error.HTTPError as error:
+        data = error.read()
+        data = gzip.decompress(data) if data[:2] == b"\x1f\x8b" else data
+        detail = data.decode("utf-8", "replace")[:500]
+        raise SystemExit(f"HTTP {error.code} from {url}\n{detail}") from None
+    return gzip.decompress(data) if data[:2] == b"\x1f\x8b" else data
+
+
 def fetch() -> None:
     for spec in SECTIONS:
         url = URL.format(date=AS_OF, **{k: spec[k] for k in ("title", "part", "section")})
-        with urllib.request.urlopen(url, timeout=60) as response:
-            blocks = paragraphs(response.read(), spec["section"])
+        blocks = paragraphs(download(url), spec["section"])
         if "keep" in spec:
             blocks = cut(blocks, spec["headings"], spec["keep"], spec["section"])
         path = reg_path(spec["section"], spec["title"])
