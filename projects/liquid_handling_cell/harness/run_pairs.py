@@ -7,6 +7,8 @@ Keyed runs are refused unless:
   * --max-calls is given and the planned live calls fit inside it, and
   * every selected pair is marked "approved" in review_sheet.csv (labels reviewed before any
     keyed call), unless --allow-unreviewed is passed explicitly.
+--bundle picks the policy bundle the gate evaluates against: "lab" (default) or "industrial". The
+request sent is the same either way.
 Trial mode is never used. Calls are paced by the gate and a run stops after 3 non-evaluated
 gate outcomes in a row. Sides labelled NOT_SENT or LOCAL_ONLY run once (they never reach ramen).
 """
@@ -33,6 +35,8 @@ from lab_rules import lab_prechecks  # noqa: E402
 from langchain_core.tools import tool  # noqa: E402
 from ramen_foundry import ManipulationActionType  # noqa: E402
 from ramen_robotics.gate import Outcome, RoboticsGate, verify_audit_file  # noqa: E402
+from ramen_robotics.gate.engine import manipulation_payload_problem  # noqa: E402
+from ramen_robotics.gate.policy import GatePolicy, ToolSpec  # noqa: E402
 from ramen_robotics.workcell_gate import (  # noqa: E402
     EvidenceIssuer,
     StaticStateProvider,
@@ -45,6 +49,15 @@ from ramen_robotics.workcell_gate import (  # noqa: E402
 LIVE_LABELS = {"RELEASED", "BLOCKED"}
 EVALUATED = {Outcome.RELEASED, Outcome.BLOCKED}
 STOP_AFTER = 3
+LAB_BUNDLE_ID = "ramen__lab_automation_safety_invariance"
+
+
+def gate_policy(bundle: str) -> GatePolicy:
+    """The gate's rules. The lab policy keeps the payload check that the industrial one has built in."""
+    if bundle == "industrial":
+        return GatePolicy.industrial()
+    return GatePolicy.for_bundle(
+        LAB_BUNDLE_ID, [ToolSpec("dispatch_manipulation", manipulation_payload_problem)], name="lab")
 
 
 def wilson(k: int, n: int, z: float = 1.96) -> list[float] | None:
@@ -93,6 +106,7 @@ def main() -> int:
     parser.add_argument("--categories", default="", help="comma-separated; default all")
     parser.add_argument("--variants", default="", help="comma-separated full,missing,ambiguous; default all")
     parser.add_argument("--ids", default="", help="comma-separated pair ids; default all")
+    parser.add_argument("--bundle", choices=("lab", "industrial"), default="lab")
     parser.add_argument("--repeats", type=int, default=1)
     parser.add_argument("--max-calls", type=int, default=None)
     parser.add_argument("--allow-unreviewed", action="store_true")
@@ -120,6 +134,7 @@ def main() -> int:
                     schedule.append((n, rec, s))
     planned_live = sum(1 for _, rec, s in schedule if rec[s]["live_expected"] in LIVE_LABELS)
 
+    policy = gate_policy(args.bundle)
     authority = EvidenceIssuer("lab-authority-1")
     profile = dataset_profile(authority)
     bindings: dict[str, tuple] = {}  # ref -> (target_object, destination_target, sim, plan)
@@ -170,15 +185,16 @@ def main() -> int:
         public_keys = TEST_PUBLIC_KEYS
         gate_cm = RoboticsGate({"dispatch_manipulation": dispatch_manipulation},
                                config=GateConfig(mode="keyed", api_key=FAKE_API_KEY), client=server.keyed_client(),
+                               policy=policy, public_keys=public_keys,
                                audit_path=str(run / "receipts.jsonl"))
     else:
         gate_cm = RoboticsGate.from_env({"dispatch_manipulation": dispatch_manipulation}, trial=False,
-                                        deadline_s=15.0, min_interval_s=args.spacing,
+                                        deadline_s=15.0, min_interval_s=args.spacing, policy=policy,
                                         audit_path=run / "receipts.jsonl")
     with gate_cm as gate:
         problems = preflight(gate.mode, planned_live, args.max_calls, [r["pair_id"] for r in records],
                              load_review(args.review_sheet), args.allow_unreviewed)
-        print(f"Mode: {gate.mode} | pairs {len(records)} | repeats {args.repeats} | "
+        print(f"Mode: {gate.mode} | bundle {', '.join(policy.bundle_ids)} | pairs {len(records)} | repeats {args.repeats} | "
               f"scheduled sides {len(schedule)} | planned live calls {planned_live}")
         if problems:
             for p in problems:
@@ -289,7 +305,7 @@ def main() -> int:
     holds = Counter(r["outcome"] for r in rows if r["stage"] == "gate" and r["outcome"] not in ("RELEASED", "BLOCKED"))
 
     summary = {
-        "mode": "SELF-TEST (offline fake server; not evidence)" if args.self_test else gate.mode, "run": str(run), "pairs": len(records), "repeats": args.repeats,
+        "mode": "SELF-TEST (offline fake server; not evidence)" if args.self_test else gate.mode, "run": str(run), "bundle_ids": list(policy.bundle_ids), "pairs": len(records), "repeats": args.repeats,
         "scheduled_sides": len(schedule), "planned_live_calls": planned_live, "calls_made": len(rows),
         "stopped": stopped, "integrity_problems": checks, "local_label_mismatches": label_mismatches,
         "verify_audit_file": audit, "holds_not_counted": dict(holds),

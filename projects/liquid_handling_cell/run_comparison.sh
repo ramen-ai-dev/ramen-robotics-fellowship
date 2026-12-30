@@ -8,6 +8,7 @@
 #
 #   --ramen DIR     reuse a saved ramen run instead of calling ramen
 #   --context DIR   reuse a saved in-context run instead of calling Claude
+#   --bundle NAME   ramen policy bundle: lab (default) or industrial
 #   --repeats N     times to ask ramen about each side (default 1)
 #   --yes           do not ask before making live calls
 #   --help          show this
@@ -23,7 +24,7 @@ cd "$(dirname "$SELF")/../.."
 
 HARNESS=projects/liquid_handling_cell/harness
 OUT=$PWD/out/liquid_handling_cell
-pairs="" ramen="" context="" repeats=1 yes=""
+pairs="" ramen="" context="" repeats=1 bundle=lab yes=""
 
 die() { echo "STOPPED: $*" >&2; exit 1; }
 usage() { sed -n '2,/^set -/p' "$SELF" | sed '$d; s/^# \{0,1\}//'; }
@@ -34,19 +35,20 @@ newest() { ls -dt "$1"/$2 2>/dev/null | head -1 || true; }
 # Hides only the simulator's harmless "no physical robot" messages.
 quiet() { grep --line-buffered -vE 'Belt calibration not found|robot_settings.json not found' || true; }
 run_ramen() {
-  uv run --frozen --group sim python "$HARNESS/run_pairs.py" --pairs "$pairs" --repeats "$repeats" "$@" 2>&1 | quiet
+  uv run --frozen --group sim python "$HARNESS/run_pairs.py" --pairs "$pairs" --repeats "$repeats" --bundle "$bundle" "$@" 2>&1 | quiet
 }
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --help|-h) usage; exit 0 ;;
     --yes|-y) yes=1; shift ;;
-    --ramen|--context|--repeats)
+    --ramen|--context|--repeats|--bundle)
       [ $# -ge 2 ] || die "$1 needs a value"
       case "$1" in
         --ramen) ramen=$(saved_run "$2") ;;
         --context) context=$(saved_run "$2") ;;
         --repeats) repeats=$2 ;;
+        --bundle) bundle=$2 ;;
       esac
       shift 2 ;;
     -*) die "unknown option $1 (try --help)" ;;
@@ -54,6 +56,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 case "$repeats" in ''|*[!0-9]*|0*) die "--repeats must be a whole number, 1 or more" ;; esac
+case "$bundle" in lab|industrial) ;; *) die "--bundle must be lab or industrial" ;; esac
 if [ -z "$pairs" ]; then
   pairs=$PWD/projects/liquid_handling_cell/datasets/sample.jsonl
 else
@@ -77,7 +80,7 @@ if [ -z "$ramen" ] || [ -z "$context" ]; then
 
   echo
   echo "Live calls to make:"
-  if [ -z "$ramen" ]; then echo "  ramen   $ramen_calls"; else echo "  ramen   0 (reusing a saved run)"; fi
+  if [ -z "$ramen" ]; then echo "  ramen   $ramen_calls ($bundle bundle)"; else echo "  ramen   0 (reusing a saved run)"; fi
   if [ -z "$context" ]; then echo "  Claude  $claude_calls (paid)"; else echo "  Claude  0 (reusing a saved run)"; fi
   if [ -z "$yes" ]; then
     read -rp "Continue? [y/N] " answer || die "no answer; use --yes to skip this question"

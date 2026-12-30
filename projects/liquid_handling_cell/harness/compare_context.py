@@ -213,7 +213,9 @@ def main() -> int:
     first = context_rows[0]
     print(f"            {first.get('model')} | {first.get('prompt')} | view={first.get('view')}")
     summary = ramen.with_name("summary.json")
-    mode = json.loads(summary.read_text()).get("mode") if summary.exists() else None
+    saved = json.loads(summary.read_text()) if summary.exists() else {}
+    mode = saved.get("mode")
+    print(f"ramen bundle: {', '.join(saved.get('bundle_ids', [])) or 'not recorded (industrial, before --bundle existed)'}")
     if mode != "keyed":
         print(f"WARNING: ramen run mode is {mode or 'unknown'}, not keyed: it may hold no real gate verdicts")
     if not rows:
