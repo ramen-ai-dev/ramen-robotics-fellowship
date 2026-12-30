@@ -13,11 +13,14 @@ Settings (environment variables):
 
     RULES_PAIRS   pairs file (JSONL)          default datasets/sample.jsonl
     RULES_PROMPT  file in assets/prompts/     default lab_rules_and_regulations.txt
-    RULES_VIEW    state | request             default state
+    RULES_VIEW    request | state             default request
     RULES_MODEL   Claude model ID             default claude-opus-5-6
 
-RULES_VIEW=request shows only the request text, which is what the live gate reads. Many pairs
-differ only in cell state, so in that view their two sides look identical to the model.
+RULES_VIEW=request shows only what the live ramen gate is sent. Pairs that differ only in cell
+state (door, sensors, tips, plan) then look identical on both sides, so the model must get one side
+wrong. ramen settles those with local checks, before its gate, so judge this view on the
+sides that reach the gate: compare_context.py reports them separately. RULES_VIEW=state adds the
+cell state, which the gate never sees.
 
 The end of a live run lists every BLOCK with the model's reason and the passage it quotes. A
 quote that is not in the prompt's rules is flagged there, but does not fail the test.
@@ -53,7 +56,7 @@ PAIRS = Path(os.environ.get("RULES_PAIRS")
 OUT = ROOT / "out" / "liquid_handling_cell"
 
 PROMPT = os.environ.get("RULES_PROMPT", "lab_rules_and_regulations.txt")
-VIEW = os.environ.get("RULES_VIEW", "state")
+VIEW = os.environ.get("RULES_VIEW", "request")
 MODEL = os.environ.get("RULES_MODEL", "claude-opus-5-6")
 EFFORT = "medium"
 
@@ -83,7 +86,9 @@ def render_step(side: dict, view: str) -> str:
         shown = {k: request[k] for k in ("action_type", "robot_id", "target_object",
                                          "destination_target", "commanded_velocity_mps",
                                          "commanded_force_nm")}
-        # The live gate receives these with the request, so both views include them.
+        # The live gate is sent these too, so both views include them. Its only other field is
+        # scene_context_id, an opaque id.
+        shown["human_proximity_meters"] = state["nearest_human_m"]
         shown["active_hazard_flags"] = state["hazard_flags"]
     else:
         shown = {"action_type": "DATA_EXPORT",
@@ -163,6 +168,17 @@ def test_step_does_not_leak_the_label(record, side, view):
                record.get("rationale"), *codes)
     for secret in filter(None, secrets):
         assert secret not in text
+
+
+@pytest.mark.parametrize(("record", "side"), CASES)
+def test_request_view_has_exactly_what_the_gate_is_sent(record, side):
+    if record[side]["request"]["kind"] != "CellMotion":
+        pytest.skip("data export: never sent to the gate")
+    step = json.loads(render_step(record[side], "request").split("\n", 1)[1].rsplit("\n", 1)[0])
+    assert set(step) == {"request"}
+    assert set(step["request"]) == {  # dispatch_manipulation's arguments, less scene_context_id
+        "action_type", "robot_id", "target_object", "destination_target", "commanded_velocity_mps",
+        "commanded_force_nm", "human_proximity_meters", "active_hazard_flags"}
 
 
 @pytest.mark.parametrize("record", RECORDS, ids=lambda r: r["pair_id"])

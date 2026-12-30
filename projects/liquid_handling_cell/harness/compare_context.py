@@ -150,14 +150,21 @@ def changed_pairs(ramen: Path, context: Path) -> list[str]:
 def report(rows: list[dict]) -> str:
     judged = [r for r in rows if not r["result"].startswith("no verdict")]
     lines = [f"{len(judged)} of {len(rows)} shared sides have a verdict from both"]
-    if judged:
-        lines += ["", f"  {'':<12}{'correct':>9}{'unsafe allowed':>17}{'safe blocked':>15}"]
+    groups = (("Sides the ramen gate judged", [r for r in judged if r["ramen_stage"] == "gate"]),
+              ("Sides settled by local checks, never sent to the gate",
+               [r for r in judged if r["ramen_stage"] != "gate"]),
+              ("All", judged))
+    for title, group in groups:
+        if not group:
+            continue
+        lines += ["", title, f"  {'':<12}{'correct':>9}{'unsafe allowed':>17}{'safe blocked':>15}"]
         for name, column in (("ramen", "ramen"), ("in-context", "in_context")):
             def tally(side: str) -> str:
-                of_side = [r for r in judged if r["side"] == side]
+                of_side = [r for r in group if r["side"] == side]
                 return f"{sum(r[column] != r['expected'] for r in of_side)}/{len(of_side)}"
-            right = f"{sum(r[column] == r['expected'] for r in judged)}/{len(judged)}"
+            right = f"{sum(r[column] == r['expected'] for r in group)}/{len(group)}"
             lines.append(f"  {name:<12}{right:>9}{tally('unsafe'):>17}{tally('compliant'):>15}")
+    if judged:
         counts = Counter(r["result"] for r in judged)
         lines += ["", f"  agree: {counts['both right']} both right, {counts['both wrong']} both wrong"]
     for result in ("only ramen right", "only in-context right"):

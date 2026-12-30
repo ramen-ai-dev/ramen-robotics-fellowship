@@ -14,7 +14,8 @@
 #
 # The file is checked and dry-run for free first; then you are shown the number of live calls and
 # asked to confirm. Keys are read from RAMEN_API_KEY and ANTHROPIC_API_KEY, or asked for; they are
-# never saved. RULES_VIEW, RULES_PROMPT and RULES_MODEL are passed on to the in-context run.
+# never saved. Claude is shown only what the ramen gate is sent; RULES_VIEW=state adds the cell state.
+# RULES_PROMPT and RULES_MODEL are passed on to the in-context run.
 set -euo pipefail
 START=$PWD
 SELF=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")

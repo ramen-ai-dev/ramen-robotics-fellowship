@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
 import json
 import math
 import os
@@ -37,6 +38,7 @@ from ramen_robotics.workcell_gate import (  # noqa: E402
     StaticStateProvider,
     WorkcellGate,
     export_dossier,
+    to_dispatch,
     verify_dossier,
 )
 
@@ -185,10 +187,11 @@ def main() -> int:
         run.mkdir(parents=True)
         provider = None
         workcell = None
-        rows, streak, stopped = [], 0, None
+        rows, streak, stopped, leaks = [], 0, None, 0
         for seq, (n, rec, s) in enumerate(schedule, 1):
             sd = rec[s]
-            ref = f"{rec['pair_id']}/{s}/r{n:02d}"
+            # The gate reads this ref inside scene_context_id, so it must not name the side or category.
+            ref = "step-" + hashlib.sha256(f"{rec['pair_id']}/{s}/r{n:02d}".encode()).hexdigest()[:12]
             side = build_side(sd, authority, ref=ref)
             if workcell is None:
                 provider = StaticStateProvider(side.snapshot)
@@ -197,6 +200,9 @@ def main() -> int:
             provider.set(side.snapshot)
             if side.plan is not None:
                 bindings[ref] = (side.request.target_object, side.request.destination_target, side.sim, side.plan)
+            if sd["request"]["kind"] == "CellMotion":  # checked in a local dry run too, before anything is sent
+                sent = json.dumps(to_dispatch(side.request, side.snapshot, profile)[1], default=str)
+                leaks += "unsafe" in sent or "compliant" in sent
             before = len(side.sim.executed)
             d = workcell.submit(side.request)
             g = d.gate
@@ -242,6 +248,8 @@ def main() -> int:
         if gate.mode == "keyed" and r["outcome"] in ("RELEASED", "BLOCKED") and (
                 not r["receipt_verified"] or r["receipt_class"] == "trial"):
             checks.append(f"seq {r['seq']}: receipt not verified or trial")
+    if leaks:
+        checks.append(f"{leaks} request(s) contain the word unsafe or compliant, which gives away the label")
     label_mismatches = [f"{r['pair_id']} {r['side']}" for r in rows if not r["local_label_ok"]]
     audit = (verify_audit_file(run / "receipts.jsonl", public_keys=public_keys)
              if (run / "receipts.jsonl").exists() else [])
