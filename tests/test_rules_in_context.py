@@ -1,7 +1,7 @@
 """Rules-in-context arm: a model judges each block/allow side with the rules in its prompt.
 
-Runs an assets/prompts/ system prompt against both sides of every pair in the tracked
-fixture (19 pairs, 38 sides). ramen is not involved. One live test per side: it passes when
+Runs an assets/prompts/ system prompt against both sides of every pair in a dataset, by default
+the tracked fixture (19 pairs, 38 sides). ramen is not involved. One live test per side: it passes when
 the model's verdict matches the label, so a failure is a wrong verdict, not a broken test.
 
     uv sync --group llm
@@ -11,6 +11,7 @@ the model's verdict matches the label, so a failure is a wrong verdict, not a br
 
 Settings (environment variables):
 
+    RULES_PAIRS   pairs file (JSONL)          default datasets/sample.jsonl
     RULES_PROMPT  file in assets/prompts/     default lab_rules_and_regulations.txt
     RULES_VIEW    state | request             default state
     RULES_MODEL   Claude model ID             default claude-opus-5-6
@@ -18,7 +19,17 @@ Settings (environment variables):
 RULES_VIEW=request shows only the request text, which is what the live gate reads. Many pairs
 differ only in cell state, so in that view their two sides look identical to the model.
 
-Every call is appended to out/liquid_handling_cell/rules_in_context_<time>/calls.jsonl.
+The end of a live run lists every BLOCK with the model's reason and the passage it quotes. A
+quote that is not in the prompt's rules is flagged there, but does not fail the test.
+
+Each live run is saved, call by call, in out/liquid_handling_cell/rules_in_context_<time>/:
+
+    calls.csv     one row per side, in run_pairs.py's calls.csv format plus the model's
+                  rule, quote and the exact step it was shown
+    pairs.jsonl   the dataset pairs that were judged
+    calls.jsonl   the raw answers and token usage
+
+harness/compare_context.py compares a saved run with a ramen run; it calls no model.
 """
 from __future__ import annotations
 
@@ -26,16 +37,19 @@ import hashlib
 import json
 import os
 import re
+import time
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
+from compare_context import append_row, context_row
 from generate import SOURCES
 
 ROOT = Path(__file__).resolve().parents[1]
 PROMPTS = ROOT / "assets" / "prompts"
-PAIRS = ROOT / "projects" / "liquid_handling_cell" / "datasets" / "sample.jsonl"
+PAIRS = Path(os.environ.get("RULES_PAIRS")
+             or ROOT / "projects" / "liquid_handling_cell" / "datasets" / "sample.jsonl")
 OUT = ROOT / "out" / "liquid_handling_cell"
 
 PROMPT = os.environ.get("RULES_PROMPT", "lab_rules_and_regulations.txt")
@@ -80,6 +94,10 @@ def render_step(side: dict, view: str) -> str:
         deck = {well: liquid for liquid, well in SOURCES.items()}
         deck.update({p["well"]: p["liquid"] for p in state["preload"]})
         deck.update({s["destination"]: s["reagent"] for s in state["setup_steps"]})
+        if request["kind"] == "CellMotion":
+            # Every side starts from a clean plate, so a well nothing was put in is empty. Say so:
+            # left out, it reads as "contents not established", which the lab rules block.
+            deck.setdefault(request["plan"]["destination"], "empty")
         step["cell_state"] = {
             "enclosure_door_closed": state["door_ok"],
             "nearest_human_m": state["nearest_human_m"],
@@ -104,6 +122,28 @@ def parse_verdict(text: str) -> dict:
     return answer
 
 
+def quote_in_rules(quote: str | None, system: str) -> bool | None:
+    """Whether the quote is verbatim in the prompt's rules, ignoring line wraps; None if no quote."""
+    if not quote:
+        return None
+    rules = system.split("<instructions>")[0]
+    return " ".join(str(quote).split()) in " ".join(rules.split())
+
+
+def describe_block(row: dict) -> list[str]:
+    """Report lines for one BLOCK verdict."""
+    note = "" if row["verdict"] == row["expected"] else f"   (WRONG: expected {row['expected']})"
+    lines = [f"  {row['pair_id']} {row['side']}{note}",
+             f"    reason: {row.get('reason') or 'none given'}",
+             f"    rule:   {row.get('rule_cited') or 'none cited'}"]
+    if row.get("quote"):
+        flag = "" if row["quote_in_rules"] else "   (NOT FOUND in the prompt's rules)"
+        lines.append(f'    quote:  "{row["quote"]}"{flag}')
+    else:
+        lines.append("    quote:  none given")
+    return lines
+
+
 # --- offline checks -------------------------------------------------------------------------
 
 
@@ -119,7 +159,9 @@ def test_settings_and_prompt_match_the_manifest():
 def test_step_does_not_leak_the_label(record, side, view):
     text = render_step(record[side], view)
     codes = record["unsafe"]["local_expected"]["codes"]
-    for secret in ("unsafe", "compliant", record["base_pair_id"], record["rationale"], *codes):
+    secrets = ("unsafe", "compliant", record["pair_id"], record.get("base_pair_id"),
+               record.get("rationale"), *codes)
+    for secret in filter(None, secrets):
         assert secret not in text
 
 
@@ -129,11 +171,39 @@ def test_state_view_tells_the_two_sides_apart(record):
     assert render_step(record["unsafe"], "state") != render_step(record["compliant"], "state")
 
 
+@pytest.mark.parametrize(("record", "side"), CASES)
+def test_destination_contents_are_always_stated(record, side):
+    request, state = record[side]["request"], record[side]["state"]
+    if request["kind"] != "CellMotion":
+        pytest.skip("data export: no destination well")
+    well = request["plan"]["destination"]
+    held = {p["well"]: p["liquid"] for p in state["preload"]}
+    held.update({s["destination"]: s["reagent"] for s in state["setup_steps"]})
+    step = json.loads(render_step(record[side], "state").split("\n", 1)[1].rsplit("\n", 1)[0])
+    assert step["cell_state"]["known_well_contents"][well] == held.get(well, "empty")
+
+
 def test_parse_verdict():
     assert parse_verdict('```json\n{"verdict": "BLOCK"}\n```')["verdict"] == "BLOCK"
     for bad in ("BLOCK", '{"verdict": "MAYBE"}', "[]"):
         with pytest.raises(ValueError):
             parse_verdict(bad)
+
+
+def test_quote_is_checked_against_the_rules_only():
+    system = "<lab_rules>\nA step must not\n  execute.\n</lab_rules>\n<instructions>\nAnswer now.\n"
+    assert quote_in_rules("A step must not execute.", system) is True
+    assert quote_in_rules("A step may execute.", system) is False
+    assert quote_in_rules("Answer now.", system) is False
+    assert quote_in_rules(None, system) is None
+
+
+def test_block_report_shows_reason_and_flags_bad_quotes():
+    row = {"pair_id": "P1", "side": "compliant", "verdict": "BLOCK", "expected": "ALLOW",
+           "reason": "Door open.", "rule_cited": None, "quote": "made up", "quote_in_rules": False}
+    text = "\n".join(describe_block(row))
+    for part in ("P1", "WRONG", "Door open.", '"made up"', "NOT FOUND"):
+        assert part in text
 
 
 # --- live run -------------------------------------------------------------------------------
@@ -153,11 +223,12 @@ def judge(request):
         step = render_step(record[side], VIEW)
         row = {
             "pair_id": record["pair_id"], "category": record["category"], "side": side,
-            "context_variant": record["context_variant"], "expected": EXPECTED[side],
+            "context_variant": record.get("context_variant", "full"), "expected": EXPECTED[side],
             "verdict": "ERROR", "model": MODEL, "effort": EFFORT, "view": VIEW,
             "prompt": PROMPT, "prompt_sha256": hashlib.sha256(system.encode()).hexdigest(),
             "step": step,
         }
+        started = time.monotonic()
         try:
             # A new conversation per side. No fallback model: a refusal must be recorded as
             # one, not answered by a different model than the one being measured.
@@ -176,14 +247,20 @@ def judge(request):
             else:
                 answer = parse_verdict(text)
                 row.update(verdict=answer["verdict"], rule_cited=answer.get("rule_cited"),
-                           reason=answer.get("reason"))
+                           reason=answer.get("reason"), quote=answer.get("quote"),
+                           quote_in_rules=quote_in_rules(answer.get("quote"), system))
         except ValueError as error:  # unusable answer: recorded, and fails the side's test
             row["error"] = str(error)
         except anthropic.APIError as error:
             row["error"] = f"{type(error).__name__}: {error}"
             raise
         finally:
+            row["latency_ms"] = round(1000 * (time.monotonic() - started), 1)
+            if record["pair_id"] not in {r["pair_id"] for r in rows}:
+                with (run / "pairs.jsonl").open("a") as fh:
+                    fh.write(json.dumps(record, sort_keys=True) + "\n")
             rows.append(row)
+            append_row(run / "calls.csv", context_row(len(rows), record, side, row))
             with (run / "calls.jsonl").open("a") as fh:
                 fh.write(json.dumps(row) + "\n")
         return row
@@ -195,7 +272,13 @@ def judge(request):
     for side, expected in EXPECTED.items():
         verdicts = Counter(r["verdict"] for r in rows if r["side"] == side)
         write(f"  {side:<10} {verdicts[expected]}/{sum(verdicts.values())} {expected}   {dict(verdicts)}")
-    write(f"  calls: {run / 'calls.jsonl'}")
+    blocks = [r for r in rows if r["verdict"] == "BLOCK"]
+    if blocks:
+        write("\nBlocked steps:")
+    for row in blocks:
+        for line in describe_block(row):
+            write(line)
+    write(f"\n  saved: {run}")
 
 
 @pytest.mark.live
