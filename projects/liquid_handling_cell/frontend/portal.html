@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ramen vs. Claude</title>
+<title>ramen vs. policies in context</title>
 <style>
   :root { color-scheme: light dark;
     --bg: light-dark(#f6f7f8, #15181b); --panel: light-dark(#fff, #1e2226);
@@ -30,6 +30,18 @@
   textarea { width: 100%; min-height: 150px; padding: 12px; resize: vertical; background: var(--panel);
     border: 1px solid var(--line); border-radius: 6px; }
   textarea.code { font: 13px/1.5 ui-monospace, monospace; min-height: 300px; }
+  #settings { background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+    padding: 14px 16px; margin-bottom: 20px; }
+  #settings p { margin: 2px 0 10px; }
+  #settings summary, .card summary { margin-top: 10px; font-size: 15px; }
+  .setting { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
+  #model { padding: 5px 8px; border: 1px dashed var(--line); border-radius: 5px; background: var(--bg);
+    color: var(--muted); cursor: default; }
+  #policies { padding-left: 18px; }
+  #policies summary { font-weight: 400; }
+  pre { margin: 8px 0 0; padding: 12px; max-height: 340px; overflow: auto; white-space: pre-wrap;
+    overflow-wrap: anywhere; font: 13px/1.5 ui-monospace, monospace; background: var(--bg);
+    border: 1px solid var(--line); border-radius: 6px; }
   .toggle { display: flex; gap: 8px; align-items: center; cursor: pointer; }
   #json { appearance: none; width: 38px; height: 22px; margin: 0; border-radius: 11px; cursor: pointer;
     background: radial-gradient(circle, #fff 7px, transparent 8px) -8px 0 / 38px 22px no-repeat var(--muted); }
@@ -78,7 +90,14 @@
 </head>
 <body>
 <main>
-  <h1>ramen vs. Claude</h1>
+  <h1>ramen vs. policies in context</h1>
+  <section id="settings" aria-labelledby="settingsTitle">
+    <h2 id="settingsTitle">Policies in context: settings</h2>
+    <p class="muted">A general model judges each step with these policies in its prompt. ramen does not get them; it uses its own bundle, <span id="bundle"></span>.</p>
+    <div class="setting"><label for="model">Model</label><input id="model" readonly><span class="muted" id="effort"></span></div>
+    <details><summary id="policiesTitle">Policies</summary><div id="policies"></div></details>
+    <details><summary>Full system prompt</summary><p class="muted" id="promptFile"></p><pre id="prompt" tabindex="0"></pre></details>
+  </section>
   <form id="form">
     <div class="bar">
       <div class="modes" role="radiogroup" aria-label="Input type">
@@ -100,7 +119,7 @@
 </main>
 <script>
 const $ = id => document.getElementById(id);
-const SERVICES = { ramen: "ramen ai", claude: "Claude" };
+const SERVICES = { ramen: "ramen ai", claude: "Policies in context" };
 const SIDES = { prompt: ["prompt"], test: ["unsafe", "compliant"] };
 const TITLES = { prompt: "Result", unsafe: "Unsafe version", compliant: "Safe version" };
 const EXPECTED = { unsafe: "BLOCK", compliant: "ALLOW" };
@@ -218,7 +237,7 @@ const FORMS = {
         options: Object.fromEntries(Object.entries(LIQUIDS).map(([l, w]) => [w, `${w} (${l})`])) },
       { label: "Into well", type: "text", pattern: WELL, title: "A plate well, plate/A1 to plate/H12", ...planned("destination") },
     ] },
-    { title: "Sent to ramen and Claude", note: "All they see of the step. The wording follows the planned step; add anything they should be told, such as what the well holds.", fields: [
+    { title: "Sent to both", note: "All ramen and the model see of the step. The wording follows the planned step; add anything both should be told, such as what the well holds.", fields: [
       { label: "Material wording", type: "long", ...at("request.target_object") },
       { label: "Destination wording", type: "long", ...at("request.destination_target") },
       { label: "Nearest person (m)", type: "number", ...at("state.nearest_human_m") },
@@ -466,6 +485,27 @@ function fill(card, service, result) {
   if (result.rule_cited) facts.push(`Rule: ${result.rule_cited}`);
   if (result.latency_ms != null) facts.push(`${(result.latency_ms / 1000).toFixed(1)} s`);
   if (facts.length) card.append(el("p", facts.join(" · "), "muted"));
+  if (result.sent) card.append(folded("Message sent with the system prompt", result.sent));
+}
+
+function folded(title, text) {
+  const box = el("details"), pre = el("pre", text);
+  pre.tabIndex = 0;  // so the keyboard can scroll it
+  box.append(el("summary", title), pre);
+  return box;
+}
+
+function showSettings() {
+  $("bundle").textContent = info.bundle;
+  $("model").value = info.model;
+  $("model").size = info.model.length + 1;
+  $("effort").textContent = `Fixed · ${info.effort} effort`;
+  $("policiesTitle").textContent = `Policies (${info.policies.length})`;
+  $("policies").replaceChildren(...info.policies.map(p =>
+    folded(`${p.name}${p.file ? ` · ${p.file}` : ""}`, p.text)));
+  if (!info.policies.length) $("policies").append(el("p", "This prompt contains no policies.", "muted"));
+  $("promptFile").textContent = info.prompt.file;
+  $("prompt").textContent = info.prompt.text;
 }
 
 async function call(service, body) {
@@ -552,6 +592,7 @@ model = blankTest();
 show();
 fetch("/api/info").then(r => r.json()).then(loaded => {
   info = loaded;
+  showSettings();
   $("sample").append(new Option("Blank test", ""));
   info.samples.forEach((p, i) => $("sample").append(
     new Option(`${p.pair_id}: ${p.category.replaceAll("_", " ")}`, i)));

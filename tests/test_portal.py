@@ -72,3 +72,13 @@ def test_other_sites_cannot_trigger_runs():
 def test_keys_are_removed_from_errors(monkeypatch):
     monkeypatch.setenv("RAMEN_API_KEY", "secret-value")
     assert "secret-value" not in portal.scrub("bad header secret-value")
+
+
+def test_every_policy_in_the_prompt_is_shown_with_its_file():
+    system = (portal.ASSETS / "prompts" / "lab_rules_and_regulations.txt").read_text()
+    shown = portal.policies(system)
+    assert len(shown) == 1 + len(list((portal.ASSETS / "regulations").glob("*.md")))
+    for policy in shown:
+        assert policy["text"] in system
+        assert (portal.ROOT / policy["file"]).read_text().strip() == policy["text"]
+    assert portal.policies((portal.ASSETS / "prompts" / "no_rules.txt").read_text()) == []

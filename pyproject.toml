@@ -30,7 +30,7 @@ sim = [
 [tool.pytest.ini_options]
 addopts = "-q"
 testpaths = ["tests"]
-pythonpath = ["projects/liquid_handling_cell/harness"]
+pythonpath = ["projects/liquid_handling_cell/harness", "projects/liquid_handling_cell/frontend"]
 markers = [
     "live: test needs real network access (deselected by default)",
 ]

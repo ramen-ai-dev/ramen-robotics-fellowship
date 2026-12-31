@@ -1,7 +1,7 @@
-"""A local web page: enter a prompt or a test, click Run, see ramen's and Claude's verdicts.
+"""A local web page: enter a prompt or a test, click Run, compare ramen with policies in context.
 
     export RAMEN_API_KEY=... ANTHROPIC_API_KEY=...
-    uv run --frozen --group sim --group llm python projects/liquid_handling_cell/harness/portal.py
+    uv run --frozen --group sim --group llm python projects/liquid_handling_cell/frontend/portal.py
 
 Then open http://127.0.0.1:8765. Every Run makes live calls (Claude's are paid):
 
@@ -10,7 +10,8 @@ Then open http://127.0.0.1:8765. Every Run makes live calls (Claude's are paid):
              way run_comparison.sh does it: ramen through run_pairs.py (local checks, then the
              gate), Claude with only what the gate is sent. Up to 2 calls to each.
 
-ramen judges against its lab bundle; Claude against the rules in its system prompt. RULES_PROMPT and
+ramen judges against its lab bundle. "Policies in context" is Claude with the policies in its system
+prompt; the page shows the model, the policies and the whole prompt, read-only. RULES_PROMPT and
 RULES_MODEL change the latter, as in tests/test_rules_in_context.py. Results are saved under
 out/liquid_handling_cell/portal/. The server listens on this machine only and never shows a key.
 """
@@ -20,6 +21,7 @@ import argparse
 import csv
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -31,15 +33,17 @@ from pathlib import Path
 from threading import Lock
 
 HERE = Path(__file__).resolve().parent
+HARNESS = HERE.parent / "harness"
 ROOT = HERE.parents[2]
+ASSETS = ROOT / "assets"
 OUT = ROOT / "out" / "liquid_handling_cell" / "portal"
 SAMPLE = HERE.parent / "datasets" / "sample.jsonl"
 PAGE = HERE / "portal.html"
-sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HARNESS))
 
 from check_pairs import problems  # noqa: E402
 from compare_context import EXPECTED, VERDICTS  # noqa: E402
-from context_judge import DEFAULT_MODEL, ask_model, render_step  # noqa: E402
+from context_judge import DEFAULT_MODEL, EFFORT, ask_model, render_step  # noqa: E402
 
 LAB_BUNDLE_ID = "ramen__lab_automation_safety_invariance"  # run_pairs.py's --bundle lab
 MAX_CHARS = 50_000  # ramen's limit on one input
@@ -57,6 +61,19 @@ def rules_prompt() -> str:
 
 def rules_model() -> str:
     return os.environ.get("RULES_MODEL", DEFAULT_MODEL)
+
+
+def system_prompt() -> str:
+    return (ASSETS / "prompts" / rules_prompt()).read_text()
+
+
+def policies(system: str) -> list[dict]:
+    """The policies inside a system prompt, each with the assets/ file it came from. Read from the
+    prompt itself, so the page shows what is sent; file is None if no file has exactly that text."""
+    files = {p.read_text().strip(): p.relative_to(ROOT).as_posix()
+             for p in (ASSETS / "lab_rules.md", *sorted((ASSETS / "regulations").glob("*.md")))}
+    blocks = re.findall(r'<(lab_rules|regulation)(?: cite="([^"]*)")?>\n(.*?)\n</\1>', system, re.S)
+    return [{"name": cite or "Lab rules", "file": files.get(text), "text": text} for _, cite, text in blocks]
 
 
 def has_key(service: str) -> bool:
@@ -124,7 +141,7 @@ def ramen_test(record: dict) -> list[dict]:
     run.mkdir(parents=True)
     (run / "pairs.jsonl").write_text(json.dumps(record) + "\n")
     done = subprocess.run(
-        [sys.executable, str(HERE / "run_pairs.py"), "--pairs", str(run / "pairs.jsonl"),
+        [sys.executable, str(HARNESS / "run_pairs.py"), "--pairs", str(run / "pairs.jsonl"),
          "--out", str(run), "--bundle", "lab", "--max-calls", "2", "--allow-unreviewed"],
         cwd=ROOT, capture_output=True, text=True, timeout=300)
     # Exit code 1 can also mean "ran, but a local label is wrong", so the saved rows decide.
@@ -159,14 +176,14 @@ def claude_judge(sides: dict[str, str], client=None) -> list[dict]:
     if client is None:
         import anthropic
         client = anthropic.Anthropic()
-    system = (ROOT / "assets" / "prompts" / rules_prompt()).read_text()
+    system = system_prompt()
 
     def one(item: tuple[str, str]) -> dict:
         side, step = item
         started = time.monotonic()
         row = ask_model(client, system, step, rules_model())
         verdict = row["verdict"] if row["verdict"] in ("ALLOW", "BLOCK") else None
-        result = {"side": side, "verdict": verdict, "stage": "in_context",
+        result = {"side": side, "verdict": verdict, "stage": "in_context", "sent": step,
                   "latency_ms": round(1000 * (time.monotonic() - started)),
                   **{k: row.get(k) for k in ("reason", "rule_cited", "quote", "quote_in_rules")}}
         if verdict is None:
@@ -207,7 +224,9 @@ def save(row: dict) -> None:
 def info() -> dict:
     samples = [json.loads(line) for line in SAMPLE.read_text().splitlines() if line.strip()]
     return {"keys": {s: has_key(s) for s in ("ramen", "claude")}, "bundle": LAB_BUNDLE_ID,
-            "model": rules_model(), "prompt": rules_prompt(), "samples": samples}
+            "model": rules_model(), "effort": EFFORT, "samples": samples,
+            "prompt": {"file": f"assets/prompts/{rules_prompt()}", "text": system_prompt()},
+            "policies": policies(system_prompt())}
 
 
 # --- server ---------------------------------------------------------------------------------

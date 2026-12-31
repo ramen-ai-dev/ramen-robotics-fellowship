@@ -1,6 +1,6 @@
 """Ask a Claude model for a verdict with the lab rules in its prompt.
 
-Shared by tests/test_rules_in_context.py (the experiment) and portal.py (the web page), so both
+Shared by tests/test_rules_in_context.py (the experiment) and frontend/portal.py (the web page), so both
 show the model the same thing and read its answer the same way.
 """
 from __future__ import annotations
